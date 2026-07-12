@@ -151,6 +151,10 @@ function renderStatus() {
 }
 
 function renderAssets() {
+  if (!state.data.equipment.length) {
+    els.assetsTable.innerHTML = `<tr><td colspan="4" class="empty-state">No equipment yet. Add your first asset.</td></tr>`;
+    return;
+  }
   els.assetsTable.innerHTML = state.data.equipment
     .map((item) => `
       <tr>
@@ -164,6 +168,10 @@ function renderAssets() {
 }
 
 function renderRequests() {
+  if (!state.data.requests.length) {
+    els.requestsBoard.innerHTML = `<div class="empty-state">No maintenance requests yet. Create one to begin.</div>`;
+    return;
+  }
   const groups = new Map();
   state.data.requests.forEach((request) => {
     const stage = x2many(request.stage_id) || "Unknown";
@@ -187,6 +195,10 @@ function renderRequests() {
 }
 
 function renderEmployees() {
+  if (!state.data.employees.length) {
+    els.employeesList.innerHTML = `<div class="empty-state">No employees yet. Add the first one.</div>`;
+    return;
+  }
   els.employeesList.innerHTML = state.data.employees
     .map((employee) => `
       <div class="stack-item">
@@ -199,6 +211,10 @@ function renderEmployees() {
 }
 
 function renderLocations() {
+  if (!state.data.locations.length) {
+    els.locationsList.innerHTML = `<div class="empty-state">No locations yet. Add the first branch.</div>`;
+    return;
+  }
   els.locationsList.innerHTML = state.data.locations
     .map((location) => `
       <div class="stack-item">
@@ -225,6 +241,10 @@ function renderManage() {
   ];
   for (const [kind, target] of blocks) {
     const items = state.data[CRUD_COLLECTION[kind]];
+    if (!items.length) {
+      target.innerHTML = `<div class="empty-state">No ${CRUD_META[kind].title.toLowerCase()} records yet.</div>`;
+      continue;
+    }
     target.innerHTML = items
       .map((record) => `
         <div class="manage-row">

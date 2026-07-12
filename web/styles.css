@@ -198,6 +198,13 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
 }
 .stack { display:grid; gap:10px; }
 .stack-item span, .stack-item small, .mini-card span, .mini-card small { color: var(--muted); }
+.empty-state {
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: rgba(255,255,255,0.7);
+}
 
 .form-block { border-top: 1px solid var(--line); padding-top: 14px; }
 .request-form {

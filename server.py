@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_DIR = ROOT / "web"
 REQUIRED_ODOO_ENV = ("ODOO_URL", "ODOO_DB", "ODOO_USERNAME", "ODOO_API_KEY")
 AUTH_FILE = ROOT / "data" / "auth_users.json"
+USER_DATA_FILE = ROOT / "data" / "user_data.json"
 SESSIONS: dict[str, dict[str, str]] = {}
 PENDING_OTP: dict[str, dict[str, str]] = {}
 
@@ -61,12 +62,30 @@ def save_auth_users(users: list[dict[str, str]]) -> None:
     AUTH_FILE.write_text(json.dumps(users, indent=2), encoding="utf-8")
 
 
+def load_user_data() -> dict[str, dict[str, list[dict[str, object]]]]:
+    if not USER_DATA_FILE.exists():
+        return {}
+    return json.loads(USER_DATA_FILE.read_text(encoding="utf-8"))
+
+
+def save_user_data(data: dict[str, dict[str, list[dict[str, object]]]]) -> None:
+    USER_DATA_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
 def auth_header(headers) -> str:
     return headers.get("Authorization", "").replace("Bearer ", "").strip()
 
 
 def current_user(headers) -> dict[str, str] | None:
-    token = auth_header(headers)
+    token = ""
+    cookie = headers.get("Cookie", "")
+    for part in cookie.split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == "fuelflow_token":
+            token = value.strip()
+            break
+    if not token:
+        token = auth_header(headers)
     return SESSIONS.get(token)
 
 
@@ -75,6 +94,10 @@ def require_session(headers) -> dict[str, str]:
     if not user:
         raise RuntimeError("Not authenticated")
     return user
+
+
+def is_admin(user: dict[str, str] | None) -> bool:
+    return bool(user and user.get("role") == "admin")
 
 
 def env_status() -> dict[str, object]:
@@ -208,7 +231,29 @@ def build_record_values(kind: str, payload: dict[str, object], field_names: set[
     return data
 
 
-def read_data() -> dict[str, object]:
+def read_data(user: dict[str, str] | None) -> dict[str, object]:
+    if not is_admin(user):
+        workspace = load_user_data().get(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        equipment = workspace.get("equipment", [])
+        requests = workspace.get("requests", [])
+        employees = workspace.get("employees", [])
+        locations = workspace.get("locations", [])
+        return {
+            "equipment": equipment,
+            "requests": requests,
+            "employees": employees,
+            "locations": locations,
+            "summary": {
+                "equipment": len(equipment),
+                "requests": len(requests),
+                "employees": len(employees),
+                "locations": len(locations),
+                "by_location": {},
+                "by_category": {},
+                "by_stage": {},
+            },
+        }
+
     config = odoo_config()
     models, uid = connect_odoo(config)
     equipment_fields = get_field_names(models, config, uid, MODEL_CONFIG["equipment"]["model"])
@@ -281,7 +326,10 @@ def read_data() -> dict[str, object]:
     }
 
 
-def crud_list(kind: str) -> list[dict[str, object]]:
+def crud_list(kind: str, user: dict[str, str] | None) -> list[dict[str, object]]:
+    if not is_admin(user):
+        workspace = load_user_data().get(user["email"], {})
+        return workspace.get(MODEL_CONFIG[kind]["model"], [])
     config = odoo_config()
     models, uid = connect_odoo(config)
     model = MODEL_CONFIG[kind]["model"]
@@ -299,7 +347,16 @@ def crud_list(kind: str) -> list[dict[str, object]]:
     )
 
 
-def crud_create(kind: str, payload: dict[str, object]) -> dict[str, object]:
+def crud_create(kind: str, payload: dict[str, object], user: dict[str, str] | None) -> dict[str, object]:
+    if not is_admin(user):
+        data = load_user_data()
+        workspace = data.setdefault(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
+        record_id = (max([item.get("id", 0) for item in workspace[collection]] or [0]) + 1)
+        record = {"id": record_id, **payload}
+        workspace[collection].append(record)
+        save_user_data(data)
+        return {"id": record_id, "kind": kind}
     config = odoo_config()
     models, uid = connect_odoo(config)
     model = MODEL_CONFIG[kind]["model"]
@@ -311,7 +368,17 @@ def crud_create(kind: str, payload: dict[str, object]) -> dict[str, object]:
     return {"id": record_id, "kind": kind}
 
 
-def crud_update(kind: str, record_id: int, payload: dict[str, object]) -> dict[str, object]:
+def crud_update(kind: str, record_id: int, payload: dict[str, object], user: dict[str, str] | None) -> dict[str, object]:
+    if not is_admin(user):
+        data = load_user_data()
+        workspace = data.setdefault(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
+        for row in workspace[collection]:
+            if row.get("id") == record_id:
+                row.update(payload)
+                break
+        save_user_data(data)
+        return {"id": record_id, "kind": kind}
     config = odoo_config()
     models, uid = connect_odoo(config)
     model = MODEL_CONFIG[kind]["model"]
@@ -322,7 +389,14 @@ def crud_update(kind: str, record_id: int, payload: dict[str, object]) -> dict[s
     return {"id": record_id, "kind": kind}
 
 
-def crud_delete(kind: str, record_id: int) -> dict[str, object]:
+def crud_delete(kind: str, record_id: int, user: dict[str, str] | None) -> dict[str, object]:
+    if not is_admin(user):
+        data = load_user_data()
+        workspace = data.setdefault(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
+        workspace[collection] = [row for row in workspace[collection] if row.get("id") != record_id]
+        save_user_data(data)
+        return {"id": record_id, "kind": kind}
     config = odoo_config()
     models, uid = connect_odoo(config)
     model = MODEL_CONFIG[kind]["model"]
@@ -402,20 +476,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/data":
             try:
-                require_session(self.headers)
+                user = require_session(self.headers)
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
                 return
             try:
-                self.send_json(read_data())
+                self.send_json(read_data(user))
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
         if parsed.path == "/api/copilot":
             try:
-                require_session(self.headers)
+                user = require_session(self.headers)
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
+            if not is_admin(user):
+                self.send_json({"answer": "Copilot is available for the admin demo workspace."})
                 return
             try:
                 question = parse_qs(parsed.query).get("q", [""])[0].strip()
@@ -431,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/maintenance-requests":
             try:
-                require_session(self.headers)
+                user = require_session(self.headers)
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
                 return
@@ -439,7 +516,10 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(length).decode("utf-8")
             payload = json.loads(body or "{}")
             try:
-                result = create_maintenance_request(payload)
+                if is_admin(user):
+                    result = create_maintenance_request(payload)
+                else:
+                    result = crud_create("request", payload, user)
                 self.send_json(result, HTTPStatus.CREATED)
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -459,19 +539,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         try:
-            require_session(self.headers)
+            user = require_session(self.headers)
         except Exception as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
             return
-        self.handle_crud("PATCH", urlparse(self.path).path)
+        self.handle_crud("PATCH", urlparse(self.path).path, user)
 
     def do_DELETE(self) -> None:
         try:
-            require_session(self.headers)
+            user = require_session(self.headers)
         except Exception as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
             return
-        self.handle_crud("DELETE", urlparse(self.path).path)
+        self.handle_crud("DELETE", urlparse(self.path).path, user)
 
     def do_POST_AUTH(self, action: str) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -484,7 +564,7 @@ class Handler(BaseHTTPRequestHandler):
                 if username == "admin" and password == "1234":
                     token = secrets.token_urlsafe(24)
                     SESSIONS[token] = {"username": "admin", "role": "admin", "email": "admin@fuelflow.local"}
-                    self.send_json({"token": token, "user": SESSIONS[token]})
+                    self.send_json({"token": token, "user": SESSIONS[token]}, extra_headers={"Set-Cookie": f"fuelflow_token={token}; Path=/; SameSite=Lax"})
                     return
                 users = load_auth_users()
                 user = next((row for row in users if row["email"].lower() == username.lower() and row["password"] == password), None)
@@ -492,7 +572,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise RuntimeError("Invalid username or password")
                 token = secrets.token_urlsafe(24)
                 SESSIONS[token] = {"username": user["name"], "role": "user", "email": user["email"]}
-                self.send_json({"token": token, "user": SESSIONS[token]})
+                self.send_json({"token": token, "user": SESSIONS[token]}, extra_headers={"Set-Cookie": f"fuelflow_token={token}; Path=/; SameSite=Lax"})
                 return
             if action == "signup-request":
                 name = str(payload.get("name", "")).strip()
@@ -518,13 +598,13 @@ class Handler(BaseHTTPRequestHandler):
                 del PENDING_OTP[email]
                 token = secrets.token_urlsafe(24)
                 SESSIONS[token] = {"username": pending["name"], "role": "user", "email": pending["email"]}
-                self.send_json({"token": token, "user": SESSIONS[token]})
+                self.send_json({"token": token, "user": SESSIONS[token]}, extra_headers={"Set-Cookie": f"fuelflow_token={token}; Path=/; SameSite=Lax"})
                 return
             raise RuntimeError("Unknown auth action")
         except Exception as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
-    def handle_crud(self, method: str, path: str) -> None:
+    def handle_crud(self, method: str, path: str, user: dict[str, str]) -> None:
         parts = [part for part in path.split("/") if part]
         if len(parts) != 3 or parts[0] != "api" or parts[1] not in MODEL_CONFIG:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -540,9 +620,9 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(length).decode("utf-8")
             payload = json.loads(body or "{}")
             if method == "POST":
-                result = crud_create(kind, payload)
+                result = crud_create(kind, payload, user)
             else:
-                result = crud_update(kind, record_id, payload)
+                result = crud_update(kind, record_id, payload, user)
             self.send_json(result, HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK)
         except Exception as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -561,11 +641,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def send_json(self, payload: object, status: HTTPStatus = HTTPStatus.OK) -> None:
+    def send_json(self, payload: object, status: HTTPStatus = HTTPStatus.OK, extra_headers: dict[str, str] | None = None) -> None:
         data = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
 

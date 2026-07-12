@@ -216,6 +216,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+data/auth_users.json
+data/user_data.json
 __pycache__/
 .DS_Store
 .env

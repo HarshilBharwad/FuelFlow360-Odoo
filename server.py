@@ -22,6 +22,7 @@ AUTH_FILE = ROOT / "data" / "auth_users.json"
 USER_DATA_FILE = ROOT / "data" / "user_data.json"
 SESSIONS: dict[str, dict[str, str]] = {}
 PENDING_OTP: dict[str, dict[str, str]] = {}
+DEFAULT_WORKSPACE = {"equipment": [], "requests": [], "employees": [], "locations": [], "audit": [], "notifications": []}
 
 MODEL_CONFIG = {
     "equipment": {
@@ -70,6 +71,54 @@ def load_user_data() -> dict[str, dict[str, list[dict[str, object]]]]:
 
 def save_user_data(data: dict[str, dict[str, list[dict[str, object]]]]) -> None:
     USER_DATA_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def workspace_for(user: dict[str, str]) -> dict[str, list[dict[str, object]]]:
+    data = load_user_data()
+    return data.setdefault(user["email"], json.loads(json.dumps(DEFAULT_WORKSPACE)))
+
+
+def save_workspace(user: dict[str, str], workspace: dict[str, list[dict[str, object]]]) -> None:
+    data = load_user_data()
+    data[user["email"]] = workspace
+    save_user_data(data)
+
+
+def add_audit(user: dict[str, str], action: str, kind: str, record_id: int | None, note: str) -> None:
+    if is_admin(user):
+        return
+    workspace = workspace_for(user)
+    workspace["audit"].append({
+        "id": len(workspace["audit"]) + 1,
+        "action": action,
+        "kind": kind,
+        "record_id": record_id,
+        "note": note,
+    })
+    save_workspace(user, workspace)
+
+
+def add_notification(user: dict[str, str], title: str, body: str) -> None:
+    if is_admin(user):
+        return
+    workspace = workspace_for(user)
+    workspace["notifications"].append({
+        "id": len(workspace["notifications"]) + 1,
+        "title": title,
+        "body": body,
+        "read": False,
+    })
+    save_workspace(user, workspace)
+
+
+def booking_conflict(user: dict[str, str], equipment_id: object, schedule_date: str) -> bool:
+    if not schedule_date:
+        return False
+    workspace = workspace_for(user)
+    for item in workspace["requests"]:
+        if str(item.get("equipment_id", "")).strip() == str(equipment_id).strip() and str(item.get("schedule_date", "")).strip() == schedule_date:
+            return True
+    return False
 
 
 def auth_header(headers) -> str:
@@ -233,7 +282,7 @@ def build_record_values(kind: str, payload: dict[str, object], field_names: set[
 
 def read_data(user: dict[str, str] | None) -> dict[str, object]:
     if not is_admin(user):
-        workspace = load_user_data().get(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        workspace = workspace_for(user)
         equipment = workspace.get("equipment", [])
         requests = workspace.get("requests", [])
         employees = workspace.get("employees", [])
@@ -243,6 +292,8 @@ def read_data(user: dict[str, str] | None) -> dict[str, object]:
             "requests": requests,
             "employees": employees,
             "locations": locations,
+            "audit": workspace.get("audit", []),
+            "notifications": workspace.get("notifications", []),
             "summary": {
                 "equipment": len(equipment),
                 "requests": len(requests),
@@ -314,6 +365,8 @@ def read_data(user: dict[str, str] | None) -> dict[str, object]:
         "requests": requests,
         "employees": employees,
         "locations": locations,
+        "audit": [],
+        "notifications": [],
         "summary": {
             "equipment": len(equipment),
             "requests": len(requests),
@@ -328,8 +381,9 @@ def read_data(user: dict[str, str] | None) -> dict[str, object]:
 
 def crud_list(kind: str, user: dict[str, str] | None) -> list[dict[str, object]]:
     if not is_admin(user):
-        workspace = load_user_data().get(user["email"], {})
-        return workspace.get(MODEL_CONFIG[kind]["model"], [])
+        workspace = workspace_for(user)
+        collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
+        return workspace.get(collection, [])
     config = odoo_config()
     models, uid = connect_odoo(config)
     model = MODEL_CONFIG[kind]["model"]
@@ -349,13 +403,16 @@ def crud_list(kind: str, user: dict[str, str] | None) -> list[dict[str, object]]
 
 def crud_create(kind: str, payload: dict[str, object], user: dict[str, str] | None) -> dict[str, object]:
     if not is_admin(user):
-        data = load_user_data()
-        workspace = data.setdefault(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        workspace = workspace_for(user)
         collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
         record_id = (max([item.get("id", 0) for item in workspace[collection]] or [0]) + 1)
         record = {"id": record_id, **payload}
+        if kind == "request" and booking_conflict(user, payload.get("equipment_id"), str(payload.get("schedule_date", "")).strip()):
+            raise RuntimeError("Booking conflict for this asset and date")
         workspace[collection].append(record)
-        save_user_data(data)
+        save_workspace(user, workspace)
+        add_audit(user, "create", kind, record_id, f"Created {kind}")
+        add_notification(user, f"Created {MODEL_CONFIG[kind]['label']}", f"Record #{record_id} was created.")
         return {"id": record_id, "kind": kind}
     config = odoo_config()
     models, uid = connect_odoo(config)
@@ -370,14 +427,15 @@ def crud_create(kind: str, payload: dict[str, object], user: dict[str, str] | No
 
 def crud_update(kind: str, record_id: int, payload: dict[str, object], user: dict[str, str] | None) -> dict[str, object]:
     if not is_admin(user):
-        data = load_user_data()
-        workspace = data.setdefault(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        workspace = workspace_for(user)
         collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
         for row in workspace[collection]:
             if row.get("id") == record_id:
                 row.update(payload)
                 break
-        save_user_data(data)
+        save_workspace(user, workspace)
+        add_audit(user, "update", kind, record_id, f"Updated {kind}")
+        add_notification(user, f"Updated {MODEL_CONFIG[kind]['label']}", f"Record #{record_id} was updated.")
         return {"id": record_id, "kind": kind}
     config = odoo_config()
     models, uid = connect_odoo(config)
@@ -391,11 +449,12 @@ def crud_update(kind: str, record_id: int, payload: dict[str, object], user: dic
 
 def crud_delete(kind: str, record_id: int, user: dict[str, str] | None) -> dict[str, object]:
     if not is_admin(user):
-        data = load_user_data()
-        workspace = data.setdefault(user["email"], {"equipment": [], "requests": [], "employees": [], "locations": []})
+        workspace = workspace_for(user)
         collection = {"equipment": "equipment", "request": "requests", "employee": "employees", "location": "locations"}[kind]
         workspace[collection] = [row for row in workspace[collection] if row.get("id") != record_id]
-        save_user_data(data)
+        save_workspace(user, workspace)
+        add_audit(user, "delete", kind, record_id, f"Deleted {kind}")
+        add_notification(user, f"Deleted {MODEL_CONFIG[kind]['label']}", f"Record #{record_id} was deleted.")
         return {"id": record_id, "kind": kind}
     config = odoo_config()
     models, uid = connect_odoo(config)
@@ -446,6 +505,11 @@ def read_copilot_answer(question: str) -> str:
     return call_openai(question, context_text) or local_answer(question, context)
 
 
+def qr_url(kind: str, record_id: int) -> str:
+    data = f"FuelFlow360:{kind}:{record_id}"
+    return "https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + data
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         return
@@ -473,6 +537,37 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"authenticated": False}, HTTPStatus.UNAUTHORIZED)
             else:
                 self.send_json({"authenticated": True, "user": user})
+            return
+        if parsed.path == "/api/audit":
+            try:
+                user = require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
+            if is_admin(user):
+                self.send_json({"items": []})
+            else:
+                self.send_json({"items": workspace_for(user).get("audit", [])})
+            return
+        if parsed.path == "/api/notifications":
+            try:
+                user = require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
+            workspace = workspace_for(user) if not is_admin(user) else {"notifications": []}
+            self.send_json({"items": workspace.get("notifications", [])})
+            return
+        if parsed.path == "/api/qr":
+            try:
+                require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
+            query = parse_qs(parsed.query)
+            kind = query.get("kind", [""])[0]
+            record_id = int(query.get("id", ["0"])[0] or 0)
+            self.send_json({"url": qr_url(kind, record_id)})
             return
         if parsed.path == "/api/data":
             try:

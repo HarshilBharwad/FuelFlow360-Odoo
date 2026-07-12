@@ -27,6 +27,8 @@ const els = {
   requestManage: document.querySelector("#request-manage"),
   employeeManage: document.querySelector("#employee-manage"),
   locationManage: document.querySelector("#location-manage"),
+  notificationList: document.querySelector("#notification-list"),
+  auditList: document.querySelector("#audit-list"),
   copilotAnswer: document.querySelector("#copilot-answer"),
   requestForm: document.querySelector("#request-form"),
   requestDialog: document.querySelector("#request-dialog"),
@@ -35,7 +37,13 @@ const els = {
   crudTitle: document.querySelector("#crud-title"),
   crudFields: document.querySelector("#crud-fields"),
   copilotQuestion: document.querySelector("#copilot-question"),
+  requestCancel: document.querySelector("#request-cancel"),
+  crudCancel: document.querySelector("#crud-cancel"),
   logoutBtn: document.querySelector("#logout-btn"),
+  qrImage: document.querySelector("#qr-image"),
+  qrRefresh: document.querySelector("#qr-refresh"),
+  qrDialog: document.querySelector("#qr-dialog"),
+  qrDialogImage: document.querySelector("#qr-dialog-image"),
 };
 
 const CRUD_META = {
@@ -252,11 +260,28 @@ function renderManage() {
           <div class="row-actions">
             <button type="button" data-edit-kind="${kind}" data-edit-id="${record.id}">Edit</button>
             <button type="button" data-delete-kind="${kind}" data-delete-id="${record.id}">Delete</button>
+            <button type="button" data-action="qr" data-qr-kind="${kind}" data-qr-id="${record.id}">QR</button>
           </div>
         </div>
       `)
       .join("");
   }
+}
+
+function renderActivity() {
+  const notifications = state.data.notifications || [];
+  const audit = state.data.audit || [];
+  els.notificationList.innerHTML = notifications.length
+    ? notifications.map((item) => `<div class="stack-item"><strong>${item.title}</strong><small>${item.body}</small></div>`).join("")
+    : `<div class="empty-state">No notifications yet.</div>`;
+  els.auditList.innerHTML = audit.length
+    ? audit.map((item) => `<div class="stack-item"><strong>${item.action} ${item.kind}</strong><small>${item.note}</small></div>`).join("")
+    : `<div class="empty-state">No audit events yet.</div>`;
+}
+
+async function loadQr(kind = "equipment", id = 1) {
+  const result = await loadJson(`/api/qr?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+  els.qrImage.src = result.url;
 }
 
 async function refreshData() {
@@ -270,6 +295,10 @@ async function refreshData() {
   renderEmployees();
   renderLocations();
   renderManage();
+  renderActivity();
+  if (state.user?.role === "admin") {
+    loadQr("equipment", 1).catch(() => {});
+  }
 }
 
 function switchView(view) {
@@ -368,6 +397,9 @@ async function deleteCrud(kind, id) {
 document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
 document.querySelector("#refresh-btn").addEventListener("click", refreshData);
 document.querySelector("#new-request-btn").addEventListener("click", () => els.requestDialog.showModal());
+els.requestCancel.addEventListener("click", () => els.requestDialog.close());
+els.crudCancel.addEventListener("click", () => els.crudDialog.close());
+els.qrRefresh?.addEventListener("click", () => loadQr("equipment", 1));
 document.querySelector("#copilot-btn").addEventListener("click", runCopilot);
 document.querySelectorAll('[data-action="copilot"]').forEach((btn) => btn.addEventListener("click", runCopilot));
 document.querySelectorAll('[data-action="open-maintenance"]').forEach((btn) => btn.addEventListener("click", () => window.open("https://fuelflow.odoo.com/odoo/maintenance", "_blank", "noreferrer")));
@@ -399,6 +431,14 @@ document.querySelector("#logout-btn")?.addEventListener("click", () => {
   localStorage.removeItem("fuelflow_user");
   location.href = "/login";
 });
+
+document.querySelectorAll("[data-action='qr']").forEach((btn) => btn.addEventListener("click", async () => {
+  const kind = btn.dataset.qrKind || "equipment";
+  const id = btn.dataset.qrId || "1";
+  const result = await loadJson(`/api/qr?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+  els.qrDialogImage.src = result.url;
+  els.qrDialog.showModal();
+}));
 
 refreshData().catch((error) => {
   if (error.message.includes("Not authenticated")) {

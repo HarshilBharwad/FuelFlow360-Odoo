@@ -122,6 +122,14 @@
                 <div class="card-head"><h4>Locations</h4><button data-crud-add="location">Add</button></div>
                 <div id="location-manage" class="manage-list"></div>
               </section>
+              <section class="manage-card">
+                <div class="card-head"><h4>Notifications</h4><span>Live</span></div>
+                <div id="notification-list" class="manage-list"></div>
+              </section>
+              <section class="manage-card">
+                <div class="card-head"><h4>Audit Log</h4><span>History</span></div>
+                <div id="audit-list" class="manage-list"></div>
+              </section>
             </div>
           </article>
 
@@ -201,6 +209,10 @@
               <button id="copilot-btn">Run Copilot</button>
               <pre id="copilot-answer">Ready.</pre>
             </div>
+            <div class="qr-box">
+              <div class="card-head"><h4>QR Preview</h4><button id="qr-refresh" type="button">Refresh</button></div>
+              <img id="qr-image" alt="QR code" />
+            </div>
           </article>
         </section>
       </main>
@@ -222,7 +234,7 @@
         </label>
         <label>Description <textarea name="description"></textarea></label>
         <div class="dialog-actions">
-          <button value="cancel" type="submit" class="secondary">Cancel</button>
+          <button id="request-cancel" type="button" class="secondary">Cancel</button>
           <button id="submit-request" value="default" type="submit" class="primary">Create</button>
         </div>
       </form>
@@ -233,8 +245,18 @@
         <h3 id="crud-title">Edit record</h3>
         <div id="crud-fields" class="crud-fields"></div>
         <div class="dialog-actions">
-          <button value="cancel" type="submit" class="secondary">Cancel</button>
+          <button id="crud-cancel" type="button" class="secondary">Cancel</button>
           <button id="crud-save" value="default" type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="qr-dialog">
+      <form method="dialog" class="dialog-card">
+        <h3>QR Code</h3>
+        <img id="qr-dialog-image" alt="Record QR code" />
+        <div class="dialog-actions">
+          <button type="submit" class="primary">Close</button>
         </div>
       </form>
     </dialog>

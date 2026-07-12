@@ -234,6 +234,23 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
   min-height: 120px;
   white-space: pre-wrap;
 }
+.qr-box {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--panel-soft);
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.qr-box img, #qr-dialog-image {
+  width: 220px;
+  height: 220px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
 
 dialog {
   border: none;

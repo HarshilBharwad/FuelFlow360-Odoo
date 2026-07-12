@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FuelFlow 360 Login</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="auth-shell">
+      <section class="auth-card">
+        <div>
+          <p class="eyebrow">FuelFlow 360</p>
+          <h1>Login or Sign up</h1>
+          <p class="section-note">Fuel pump owners can access their dashboard after logging in.</p>
+        </div>
+
+        <div class="auth-tabs">
+          <button class="auth-tab active" data-auth-tab="login" type="button">Login</button>
+          <button class="auth-tab" data-auth-tab="signup" type="button">Sign up</button>
+        </div>
+
+        <form id="login-form" class="auth-form active">
+          <label>Username or email <input name="username" autocomplete="username" required /></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+          <button type="submit" class="primary">Login</button>
+        </form>
+
+        <form id="signup-form" class="auth-form">
+          <label>Name <input name="name" autocomplete="name" required /></label>
+          <label>Email <input name="email" type="email" autocomplete="email" required /></label>
+          <label>Password <input name="password" type="password" autocomplete="new-password" required /></label>
+          <button type="submit" class="primary">Send OTP</button>
+        </form>
+
+        <form id="otp-form" class="auth-form">
+          <label>Email <input name="email" type="email" required /></label>
+          <label>OTP <input name="otp" inputmode="numeric" required /></label>
+          <button type="submit" class="primary">Verify OTP</button>
+        </form>
+
+        <pre id="auth-message">Admin login: admin / 1234</pre>
+      </section>
+    </main>
+    <script src="/auth.js"></script>
+  </body>
+</html>

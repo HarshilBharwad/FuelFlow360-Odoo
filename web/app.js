@@ -2,11 +2,13 @@ const state = {
   data: null,
   status: null,
   crud: { kind: null, id: null },
+  user: null,
 };
 
 const els = {
   backendState: document.querySelector("#backend-state"),
   odooStatus: document.querySelector("#odoo-status"),
+  currentUser: document.querySelector("#current-user"),
   statusList: document.querySelector("#status-list"),
   metricEquipment: document.querySelector("#metric-equipment"),
   metricRequests: document.querySelector("#metric-requests"),
@@ -33,6 +35,7 @@ const els = {
   crudTitle: document.querySelector("#crud-title"),
   crudFields: document.querySelector("#crud-fields"),
   copilotQuestion: document.querySelector("#copilot-question"),
+  logoutBtn: document.querySelector("#logout-btn"),
 };
 
 const CRUD_META = {
@@ -108,7 +111,15 @@ function relationOptions(kind) {
 }
 
 function loadJson(url, options) {
-  return fetch(url, options).then(async (response) => {
+  const token = localStorage.getItem("fuelflow_token");
+  const mergedOptions = {
+    ...options,
+    headers: {
+      ...(options?.headers || {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  };
+  return fetch(url, mergedOptions).then(async (response) => {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Request failed: ${url}`);
     return payload;
@@ -136,6 +147,7 @@ function renderStatus() {
   els.requestCount.textContent = `${state.data.summary.requests} requests`;
   els.employeeCount.textContent = `${state.data.summary.employees} records`;
   els.locationCount.textContent = `${state.data.summary.locations} records`;
+  els.currentUser.textContent = state.user ? `${state.user.username} (${state.user.role})` : "";
 }
 
 function renderAssets() {
@@ -228,6 +240,8 @@ function renderManage() {
 }
 
 async function refreshData() {
+  const me = await loadJson("/api/me");
+  state.user = me.user;
   state.status = await loadJson("/api/status");
   state.data = await loadJson("/api/data");
   renderStatus();
@@ -242,6 +256,10 @@ function switchView(view) {
   document.querySelectorAll(".nav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.view === view));
   document.querySelectorAll(".view").forEach((panel) => panel.classList.toggle("active", panel.dataset.viewPanel === view));
   els.pageTitle.textContent = view.charAt(0).toUpperCase() + view.slice(1);
+}
+
+function isAdmin() {
+  return state.user?.role === "admin";
 }
 
 async function runCopilot() {
@@ -336,6 +354,11 @@ document.querySelectorAll('[data-action="open-maintenance"]').forEach((btn) => b
 document.querySelectorAll('[data-action="open-employees"]').forEach((btn) => btn.addEventListener("click", () => window.open("https://fuelflow.odoo.com/odoo/employees", "_blank", "noreferrer")));
 document.querySelectorAll('[data-action="open-settings"]').forEach((btn) => btn.addEventListener("click", () => window.open("https://fuelflow.odoo.com/odoo/settings", "_blank", "noreferrer")));
 document.querySelectorAll("[data-crud-add]").forEach((btn) => btn.addEventListener("click", () => openCrud(btn.dataset.crudAdd)));
+document.querySelector(".nav-btn[data-view='admin']").addEventListener("click", () => {
+  if (!isAdmin()) {
+    els.copilotAnswer.textContent = "Admin access only.";
+  }
+});
 document.addEventListener("click", (event) => {
   const edit = event.target.closest("[data-edit-kind]");
   const del = event.target.closest("[data-delete-kind]");
@@ -351,7 +374,16 @@ document.addEventListener("click", (event) => {
 });
 els.requestForm.addEventListener("submit", submitRequest);
 els.crudForm.addEventListener("submit", submitCrud);
+document.querySelector("#logout-btn")?.addEventListener("click", () => {
+  localStorage.removeItem("fuelflow_token");
+  localStorage.removeItem("fuelflow_user");
+  location.href = "/login";
+});
 
 refreshData().catch((error) => {
+  if (error.message.includes("Not authenticated")) {
+    location.href = "/login";
+    return;
+  }
   document.body.innerHTML = `<main class="shell"><section class="card"><h1>FuelFlow 360</h1><p>${error.message}</p></section></main>`;
 });

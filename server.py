@@ -7,6 +7,7 @@ import csv
 import json
 import mimetypes
 import os
+import secrets
 from collections import Counter
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +18,9 @@ import xmlrpc.client
 ROOT = Path(__file__).resolve().parent
 PUBLIC_DIR = ROOT / "web"
 REQUIRED_ODOO_ENV = ("ODOO_URL", "ODOO_DB", "ODOO_USERNAME", "ODOO_API_KEY")
+AUTH_FILE = ROOT / "data" / "auth_users.json"
+SESSIONS: dict[str, dict[str, str]] = {}
+PENDING_OTP: dict[str, dict[str, str]] = {}
 
 MODEL_CONFIG = {
     "equipment": {
@@ -47,6 +51,32 @@ def count_csv_rows(name: str) -> int:
         return sum(1 for row in csv.DictReader(handle) if any(row.values()))
 
 
+def load_auth_users() -> list[dict[str, str]]:
+    if not AUTH_FILE.exists():
+        return []
+    return json.loads(AUTH_FILE.read_text(encoding="utf-8"))
+
+
+def save_auth_users(users: list[dict[str, str]]) -> None:
+    AUTH_FILE.write_text(json.dumps(users, indent=2), encoding="utf-8")
+
+
+def auth_header(headers) -> str:
+    return headers.get("Authorization", "").replace("Bearer ", "").strip()
+
+
+def current_user(headers) -> dict[str, str] | None:
+    token = auth_header(headers)
+    return SESSIONS.get(token)
+
+
+def require_session(headers) -> dict[str, str]:
+    user = current_user(headers)
+    if not user:
+        raise RuntimeError("Not authenticated")
+    return user
+
+
 def env_status() -> dict[str, object]:
     present = {name: bool(os.getenv(name)) for name in REQUIRED_ODOO_ENV}
     return {
@@ -62,11 +92,44 @@ def env_status() -> dict[str, object]:
     }
 
 
+def auth_status() -> dict[str, object]:
+    users = load_auth_users()
+    return {
+        "admin_user": "admin",
+        "admin_password": "1234",
+        "registered_users": len(users),
+        "has_pending_otp": bool(PENDING_OTP),
+    }
+
+
 def odoo_config() -> dict[str, str]:
     missing = [name for name in REQUIRED_ODOO_ENV if not os.getenv(name)]
     if missing:
         raise RuntimeError("Missing Odoo credentials: " + ", ".join(missing))
     return {name: os.environ[name].rstrip("/") for name in REQUIRED_ODOO_ENV}
+
+
+def try_send_otp_email(email: str, otp: str) -> bool:
+    try:
+        config = odoo_config()
+        models, uid = connect_odoo(config)
+        field_names = get_field_names(models, config, uid, "mail.mail")
+        values: dict[str, object] = {
+            "subject": "FuelFlow 360 signup OTP",
+            "body_html": f"<p>Your FuelFlow 360 OTP is <strong>{otp}</strong>.</p>",
+            "email_to": email,
+        }
+        payload = {key: value for key, value in values.items() if key in field_names}
+        if "state" in field_names:
+            payload["state"] = "outgoing"
+        mail_id = execute(models, config, uid, "mail.mail", "create", payload)
+        try:
+            execute(models, config, uid, "mail.mail", "send", [mail_id])
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
 
 
 def connect_odoo(config: dict[str, str]) -> tuple[xmlrpc.client.ServerProxy, int]:
@@ -315,16 +378,45 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/":
+            if current_user(self.headers):
+                self.serve_static("/index.html")
+            else:
+                self.serve_static("/login.html")
+            return
+        if parsed.path == "/login":
+            self.serve_static("/login.html")
+            return
         if parsed.path == "/api/status":
             self.send_json(env_status())
             return
+        if parsed.path == "/api/auth/status":
+            self.send_json(auth_status())
+            return
+        if parsed.path == "/api/me":
+            user = current_user(self.headers)
+            if not user:
+                self.send_json({"authenticated": False}, HTTPStatus.UNAUTHORIZED)
+            else:
+                self.send_json({"authenticated": True, "user": user})
+            return
         if parsed.path == "/api/data":
+            try:
+                require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
             try:
                 self.send_json(read_data())
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
         if parsed.path == "/api/copilot":
+            try:
+                require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
             try:
                 question = parse_qs(parsed.query).get("q", [""])[0].strip()
                 if not question:
@@ -338,6 +430,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/maintenance-requests":
+            try:
+                require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
             length = int(self.headers.get("Content-Length", "0"))
             body = self.rfile.read(length).decode("utf-8")
             payload = json.loads(body or "{}")
@@ -350,13 +447,82 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/"):
             self.handle_crud("POST", parsed.path)
             return
+        if parsed.path.startswith("/api/") and parsed.path.split("/")[2] in MODEL_CONFIG:
+            try:
+                require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
+            self.handle_crud("POST", parsed.path)
+            return
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_PATCH(self) -> None:
+        try:
+            require_session(self.headers)
+        except Exception as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+            return
         self.handle_crud("PATCH", urlparse(self.path).path)
 
     def do_DELETE(self) -> None:
+        try:
+            require_session(self.headers)
+        except Exception as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+            return
         self.handle_crud("DELETE", urlparse(self.path).path)
+
+    def do_POST_AUTH(self, action: str) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8")
+        payload = json.loads(body or "{}")
+        try:
+            if action == "login":
+                username = str(payload.get("username", "")).strip()
+                password = str(payload.get("password", "")).strip()
+                if username == "admin" and password == "1234":
+                    token = secrets.token_urlsafe(24)
+                    SESSIONS[token] = {"username": "admin", "role": "admin", "email": "admin@fuelflow.local"}
+                    self.send_json({"token": token, "user": SESSIONS[token]})
+                    return
+                users = load_auth_users()
+                user = next((row for row in users if row["email"].lower() == username.lower() and row["password"] == password), None)
+                if not user:
+                    raise RuntimeError("Invalid username or password")
+                token = secrets.token_urlsafe(24)
+                SESSIONS[token] = {"username": user["name"], "role": "user", "email": user["email"]}
+                self.send_json({"token": token, "user": SESSIONS[token]})
+                return
+            if action == "signup-request":
+                name = str(payload.get("name", "")).strip()
+                email = str(payload.get("email", "")).strip()
+                password = str(payload.get("password", "")).strip()
+                if not name or not email or not password:
+                    raise RuntimeError("Missing signup details")
+                otp = f"{secrets.randbelow(900000) + 100000}"
+                PENDING_OTP[email.lower()] = {"name": name, "email": email, "password": password, "otp": otp}
+                sent = try_send_otp_email(email, otp)
+                self.send_json({"sent": sent, "email": email, "otp": None if sent else otp})
+                return
+            if action == "signup-verify":
+                email = str(payload.get("email", "")).strip().lower()
+                otp = str(payload.get("otp", "")).strip()
+                pending = PENDING_OTP.get(email)
+                if not pending or pending["otp"] != otp:
+                    raise RuntimeError("Invalid OTP")
+                users = load_auth_users()
+                if not any(row["email"].lower() == email for row in users):
+                    users.append({"name": pending["name"], "email": pending["email"], "password": pending["password"]})
+                    save_auth_users(users)
+                del PENDING_OTP[email]
+                token = secrets.token_urlsafe(24)
+                SESSIONS[token] = {"username": pending["name"], "role": "user", "email": pending["email"]}
+                self.send_json({"token": token, "user": SESSIONS[token]})
+                return
+            raise RuntimeError("Unknown auth action")
+        except Exception as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
     def handle_crud(self, method: str, path: str) -> None:
         parts = [part for part in path.split("/") if part]
@@ -402,6 +568,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/auth/login":
+            self.do_POST_AUTH("login")
+            return
+        if parsed.path == "/api/auth/signup-request":
+            self.do_POST_AUTH("signup-request")
+            return
+        if parsed.path == "/api/auth/signup-verify":
+            self.do_POST_AUTH("signup-verify")
+            return
+        if parsed.path == "/api/maintenance-requests":
+            try:
+                require_session(self.headers)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode("utf-8")
+            payload = json.loads(body or "{}")
+            try:
+                result = create_maintenance_request(payload)
+                self.send_json(result, HTTPStatus.CREATED)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self.send_error(HTTPStatus.NOT_FOUND)
 
 
 def main() -> int:

@@ -40,8 +40,8 @@
             <h1 id="page-title">Overview</h1>
           </div>
           <div class="toolbar">
-            <button id="refresh-btn" class="secondary">Refresh</button>
-            <button id="new-request-btn" class="primary">New Request</button>
+            <button id="refresh-btn" class="icon-btn" aria-label="Refresh">↻</button>
+            <button id="new-request-btn" class="icon-btn" aria-label="New Request">+</button>
           </div>
         </header>
 
@@ -107,19 +107,19 @@
 
             <div class="manage-grid">
               <section class="manage-card">
-                <div class="card-head"><h4>Equipment</h4><button data-crud-add="equipment">Add</button></div>
+                <div class="card-head"><h4>Equipment</h4><button class="icon-btn" data-crud-add="equipment" aria-label="Add equipment">+</button></div>
                 <div id="equipment-manage" class="manage-list"></div>
               </section>
               <section class="manage-card">
-                <div class="card-head"><h4>Requests</h4><button data-crud-add="request">Add</button></div>
+                <div class="card-head"><h4>Requests</h4><button class="icon-btn" data-crud-add="request" aria-label="Add request">+</button></div>
                 <div id="request-manage" class="manage-list"></div>
               </section>
               <section class="manage-card">
-                <div class="card-head"><h4>Employees</h4><button data-crud-add="employee">Add</button></div>
+                <div class="card-head"><h4>Employees</h4><button class="icon-btn" data-crud-add="employee" aria-label="Add employee">+</button></div>
                 <div id="employee-manage" class="manage-list"></div>
               </section>
               <section class="manage-card">
-                <div class="card-head"><h4>Locations</h4><button data-crud-add="location">Add</button></div>
+                <div class="card-head"><h4>Locations</h4><button class="icon-btn" data-crud-add="location" aria-label="Add location">+</button></div>
                 <div id="location-manage" class="manage-list"></div>
               </section>
               <section class="manage-card">
@@ -172,7 +172,7 @@
                   <option value="3">High</option>
                 </select>
                 <textarea name="description" placeholder="Description"></textarea>
-                <button type="submit">Create in Odoo</button>
+                <button type="submit" class="icon-btn" aria-label="Create in Odoo">✓</button>
               </form>
             </div>
           </article>
@@ -199,10 +199,10 @@
               <span>Launchpad</span>
             </div>
             <div class="admin-actions">
-              <button data-action="copilot">Ask Copilot</button>
-              <button data-action="open-maintenance">Open Maintenance</button>
-              <button data-action="open-employees">Open Employees</button>
-              <button data-action="open-settings">Open Settings</button>
+              <button data-action="copilot" aria-label="Ask Copilot">AI</button>
+              <button data-action="open-maintenance" aria-label="Open Maintenance">M</button>
+              <button data-action="open-employees" aria-label="Open Employees">E</button>
+              <button data-action="open-settings" aria-label="Open Settings">S</button>
             </div>
             <div class="copilot-box">
               <input id="copilot-question" value="Which assets need maintenance?" />
@@ -210,7 +210,7 @@
               <pre id="copilot-answer">Ready.</pre>
             </div>
             <div class="qr-box">
-              <div class="card-head"><h4>QR Preview</h4><button id="qr-refresh" type="button">Refresh</button></div>
+              <div class="card-head"><h4>QR Preview</h4><button id="qr-refresh" class="icon-btn" type="button" aria-label="Refresh QR">↻</button></div>
               <img id="qr-image" alt="QR code" />
             </div>
           </article>
@@ -234,8 +234,8 @@
         </label>
         <label>Description <textarea name="description"></textarea></label>
         <div class="dialog-actions">
-          <button id="request-cancel" type="button" class="secondary">Cancel</button>
-          <button id="submit-request" value="default" type="submit" class="primary">Create</button>
+          <button id="request-cancel" type="button" class="secondary" aria-label="Cancel">×</button>
+          <button id="submit-request" value="default" type="submit" class="primary" aria-label="Create request">✓</button>
         </div>
       </form>
     </dialog>
@@ -245,8 +245,8 @@
         <h3 id="crud-title">Edit record</h3>
         <div id="crud-fields" class="crud-fields"></div>
         <div class="dialog-actions">
-          <button id="crud-cancel" type="button" class="secondary">Cancel</button>
-          <button id="crud-save" value="default" type="submit" class="primary">Save</button>
+          <button id="crud-cancel" type="button" class="secondary" aria-label="Cancel">×</button>
+          <button id="crud-save" value="default" type="submit" class="primary" aria-label="Save">✓</button>
         </div>
       </form>
     </dialog>

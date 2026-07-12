@@ -258,9 +258,9 @@ function renderManage() {
         <div class="manage-row">
           <strong>${recordText(kind, record)}</strong>
           <div class="row-actions">
-            <button type="button" data-edit-kind="${kind}" data-edit-id="${record.id}">Edit</button>
-            <button type="button" data-delete-kind="${kind}" data-delete-id="${record.id}">Delete</button>
-            <button type="button" data-action="qr" data-qr-kind="${kind}" data-qr-id="${record.id}">QR</button>
+            <button class="icon-btn" type="button" data-edit-kind="${kind}" data-edit-id="${record.id}" aria-label="Edit ${kind}">✎</button>
+            <button class="icon-btn" type="button" data-delete-kind="${kind}" data-delete-id="${record.id}" aria-label="Delete ${kind}">🗑</button>
+            <button class="icon-btn" type="button" data-action="qr" data-qr-kind="${kind}" data-qr-id="${record.id}" aria-label="QR ${kind}">QR</button>
           </div>
         </div>
       `)
@@ -432,18 +432,20 @@ document.querySelector("#logout-btn")?.addEventListener("click", () => {
   location.href = "/login";
 });
 
-document.querySelectorAll("[data-action='qr']").forEach((btn) => btn.addEventListener("click", async () => {
-  const kind = btn.dataset.qrKind || "equipment";
-  const id = btn.dataset.qrId || "1";
-  const result = await loadJson(`/api/qr?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
-  els.qrDialogImage.src = result.url;
-  els.qrDialog.showModal();
-}));
-
 refreshData().catch((error) => {
   if (error.message.includes("Not authenticated")) {
     location.href = "/login";
     return;
   }
   document.body.innerHTML = `<main class="shell"><section class="card"><h1>FuelFlow 360</h1><p>${error.message}</p></section></main>`;
+});
+
+document.addEventListener("click", async (event) => {
+  const qrButton = event.target.closest("[data-action='qr']");
+  if (!qrButton) return;
+  const kind = qrButton.dataset.qrKind || "equipment";
+  const id = qrButton.dataset.qrId || "1";
+  const result = await loadJson(`/api/qr?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+  els.qrDialogImage.src = result.url;
+  els.qrDialog.showModal();
 });

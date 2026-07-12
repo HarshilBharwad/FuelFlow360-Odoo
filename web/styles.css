@@ -65,6 +65,18 @@ body {
   font: inherit;
   cursor: pointer;
 }
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  cursor: pointer;
+  font: inherit;
+}
 .nav-btn.active {
   background: linear-gradient(135deg, rgba(47,125,79,0.14), rgba(51,94,151,0.10));
   border-color: rgba(47,125,79,0.35);
@@ -170,6 +182,7 @@ h2,h3,h4,p { margin:0; }
   padding: 8px 10px;
   border-radius: 8px;
 }
+.row-actions button.icon-btn, .card-head button.icon-btn { padding: 0; }
 .crud-fields { display:grid; gap: 10px; }
 .crud-fields label { display:grid; gap: 6px; color: var(--muted); }
 .crud-fields .two-col { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }

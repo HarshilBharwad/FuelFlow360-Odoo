@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+__pycache__/
+.DS_Store
+.env
+*.pyc
+
+>>>>>>> 467b4ba (Build FuelFlow 360 Odoo web app)

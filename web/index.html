@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FuelFlow 360</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">F</div>
+          <div>
+            <strong>FuelFlow 360</strong>
+            <span>Odoo backend</span>
+          </div>
+        </div>
+        <nav class="nav">
+          <button class="nav-btn active" data-view="overview">Overview</button>
+          <button class="nav-btn" data-view="assets">Assets</button>
+          <button class="nav-btn" data-view="maintenance">Maintenance</button>
+          <button class="nav-btn" data-view="employees">Employees</button>
+          <button class="nav-btn" data-view="locations">Locations</button>
+          <button class="nav-btn" data-view="admin">Admin</button>
+        </nav>
+        <section class="sidebar-card">
+          <strong>Connection</strong>
+          <span id="odoo-status">Checking</span>
+        </section>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Fuel retail operations</p>
+            <h1 id="page-title">Overview</h1>
+          </div>
+          <div class="toolbar">
+            <button id="refresh-btn" class="secondary">Refresh</button>
+            <button id="new-request-btn" class="primary">New Request</button>
+          </div>
+        </header>
+
+        <section class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow">Real app, real backend</p>
+            <h2>Manage assets, maintenance, and users with Odoo powering the data.</h2>
+            <p>
+              FuelFlow 360 is a browser app for operators and admins. The UI here reads
+              directly from Odoo and lets you create maintenance requests from the browser.
+            </p>
+          </div>
+          <div class="hero-panel">
+            <div class="metric-grid">
+              <div class="metric"><span>Equipment</span><b id="metric-equipment">0</b></div>
+              <div class="metric"><span>Requests</span><b id="metric-requests">0</b></div>
+              <div class="metric"><span>Employees</span><b id="metric-employees">0</b></div>
+              <div class="metric"><span>Locations</span><b id="metric-locations">0</b></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="status-grid">
+          <article class="card" id="connection-card">
+            <div class="card-head">
+              <h3>Backend Status</h3>
+              <span id="backend-state">Loading</span>
+            </div>
+            <div id="status-list" class="status-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Admin Shortcuts</h3>
+              <span>Odoo routes</span>
+            </div>
+            <div class="quick-links">
+              <a href="https://fuelflow.odoo.com/odoo/maintenance" target="_blank" rel="noreferrer">Maintenance</a>
+              <a href="https://fuelflow.odoo.com/odoo/employees" target="_blank" rel="noreferrer">Employees</a>
+              <a href="https://fuelflow.odoo.com/odoo/inventory" target="_blank" rel="noreferrer">Inventory</a>
+              <a href="https://fuelflow.odoo.com/odoo/settings" target="_blank" rel="noreferrer">Settings</a>
+            </div>
+          </article>
+        </section>
+
+        <section class="content-grid">
+          <article class="card view active" data-view-panel="overview">
+            <div class="card-head"><h3>Today</h3><span>What the app can do</span></div>
+            <ul class="bullets">
+              <li>Browse live assets and locations from Odoo.</li>
+              <li>See open maintenance requests.</li>
+              <li>Open a new maintenance request from the browser.</li>
+              <li>Use the copilot for a natural-language summary.</li>
+            </ul>
+          </article>
+
+          <article class="card view" data-view-panel="assets">
+            <div class="card-head">
+              <h3>Assets</h3>
+              <span id="asset-count"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Location</th>
+                    <th>Category</th>
+                    <th>Technician</th>
+                  </tr>
+                </thead>
+                <tbody id="assets-table"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card view" data-view-panel="maintenance">
+            <div class="card-head">
+              <h3>Maintenance</h3>
+              <span id="request-count"></span>
+            </div>
+            <div id="requests-board" class="board"></div>
+            <div class="form-block">
+              <h4>Create Request</h4>
+              <form id="request-form" class="request-form">
+                <input name="title" placeholder="Request title" required />
+                <input name="equipment_name" placeholder="Equipment name" required />
+                <input name="category_name" placeholder="Category" />
+                <input name="schedule_date" placeholder="Schedule date YYYY-MM-DD" />
+                <select name="priority">
+                  <option value="1">Low</option>
+                  <option value="2" selected>Medium</option>
+                  <option value="3">High</option>
+                </select>
+                <textarea name="description" placeholder="Description"></textarea>
+                <button type="submit">Create in Odoo</button>
+              </form>
+            </div>
+          </article>
+
+          <article class="card view" data-view-panel="employees">
+            <div class="card-head">
+              <h3>Employees</h3>
+              <span id="employee-count"></span>
+            </div>
+            <div id="employees-list" class="stack"></div>
+          </article>
+
+          <article class="card view" data-view-panel="locations">
+            <div class="card-head">
+              <h3>Locations</h3>
+              <span id="location-count"></span>
+            </div>
+            <div id="locations-list" class="stack"></div>
+          </article>
+
+          <article class="card view" data-view-panel="admin">
+            <div class="card-head">
+              <h3>FuelFlow Admin</h3>
+              <span>Launchpad</span>
+            </div>
+            <div class="admin-actions">
+              <button data-action="copilot">Ask Copilot</button>
+              <button data-action="open-maintenance">Open Maintenance</button>
+              <button data-action="open-employees">Open Employees</button>
+              <button data-action="open-settings">Open Settings</button>
+            </div>
+            <div class="copilot-box">
+              <input id="copilot-question" value="Which assets need maintenance?" />
+              <button id="copilot-btn">Run Copilot</button>
+              <pre id="copilot-answer">Ready.</pre>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="request-dialog">
+      <form method="dialog" class="dialog-card" id="dialog-form">
+        <h3>New Request</h3>
+        <label>Title <input name="title" required /></label>
+        <label>Equipment Name <input name="equipment_name" required /></label>
+        <label>Category <input name="category_name" /></label>
+        <label>Schedule Date <input name="schedule_date" placeholder="YYYY-MM-DD" /></label>
+        <label>Priority
+          <select name="priority">
+            <option value="1">Low</option>
+            <option value="2" selected>Medium</option>
+            <option value="3">High</option>
+          </select>
+        </label>
+        <label>Description <textarea name="description"></textarea></label>
+        <div class="dialog-actions">
+          <button value="cancel" type="submit" class="secondary">Cancel</button>
+          <button id="submit-request" value="default" type="submit" class="primary">Create</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

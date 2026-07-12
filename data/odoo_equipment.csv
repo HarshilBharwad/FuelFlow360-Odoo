@@ -1,0 +1,17 @@
+Name,Equipment Category,Location,Technician,Used By,Effective Date,Description
+Underground Petrol Tank A,Fuel Tank,Navrangpura Fuel Hub,Karan Joshi,Department,2026-07-01,High criticality fuel storage asset.
+Underground Diesel Tank B,Fuel Tank,Navrangpura Fuel Hub,Karan Joshi,Department,2026-07-01,High criticality diesel storage asset.
+Dispenser Bay 1,Dispenser,Navrangpura Fuel Hub,Karan Joshi,Department,2026-07-01,High criticality dispenser. Flow reading is inconsistent.
+Nozzle 1A,Nozzle,Navrangpura Fuel Hub,Karan Joshi,Department,2026-07-01,Medium criticality dispensing nozzle.
+POS Terminal Front Desk,POS,Navrangpura Fuel Hub,Riya Shah,Department,2026-07-01,Payment terminal at front desk.
+Diesel Dispenser 2,Dispenser,Vadodara Highway Outlet,Pooja Desai,Department,2026-07-01,High criticality diesel dispenser.
+Nozzle 2B,Nozzle,Vadodara Highway Outlet,Pooja Desai,Department,2026-07-01,Medium criticality nozzle. Minor dripping observed.
+Backup Generator 25KVA,Generator,Vadodara Highway Outlet,Pooja Desai,Department,2026-07-01,High criticality backup generator. Startup delay reported.
+CCTV Camera Forecourt,CCTV,Vadodara Highway Outlet,Amit Patel,Department,2026-07-01,Forecourt camera.
+EV Charger Slot 1,EV Charger,Vadodara Highway Outlet,Amit Patel,Department,2026-07-01,EV charging unit.
+Petrol Dispenser 3,Dispenser,Surat Ring Road Station,Mehul Trivedi,Department,2026-07-01,High criticality petrol dispenser.
+Air Compressor Bay,Compressor,Surat Ring Road Station,Mehul Trivedi,Department,2026-07-01,Medium criticality compressor. Pressure drops under load.
+Fire Extinguisher Set A,Safety Equipment,Surat Ring Road Station,Neha Mehta,Department,2026-07-01,High criticality safety equipment.
+POS Terminal Cafe,POS,Surat Ring Road Station,Neha Mehta,Department,2026-07-01,Cafe payment terminal.
+CCTV DVR Office,CCTV,Surat Ring Road Station,Neha Mehta,Department,2026-07-01,Office recording unit.
+

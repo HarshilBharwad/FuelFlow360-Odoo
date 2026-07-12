@@ -1,0 +1,5 @@
+Subject,Equipment,Category,Maintenance Type,Assigned To,Priority,Request Date,Scheduled Date,Description
+Dispenser Bay 1 flow calibration,Dispenser Bay 1,Dispenser,Corrective,Karan Joshi,High,2026-07-12,2026-07-13,Flow reading is inconsistent during morning shift.
+Nozzle 2B leakage inspection,Nozzle 2B,Nozzle,Corrective,Pooja Desai,High,2026-07-12,2026-07-12,Minor dripping observed after nozzle shutoff.
+Generator battery replacement,Backup Generator 25KVA,Generator,Corrective,Pooja Desai,Medium,2026-07-11,2026-07-14,Generator startup delay reported during weekly check.
+Air compressor pressure drop,Air Compressor Bay,Compressor,Corrective,Mehul Trivedi,Medium,2026-07-12,2026-07-12,Pressure drops below service threshold after continuous use.

@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""FuelFlow 360 local web app backed by live Odoo data."""
+
+from __future__ import annotations
+
+import csv
+import json
+import mimetypes
+import os
+from collections import Counter
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+import xmlrpc.client
+
+ROOT = Path(__file__).resolve().parent
+PUBLIC_DIR = ROOT / "web"
+REQUIRED_ODOO_ENV = ("ODOO_URL", "ODOO_DB", "ODOO_USERNAME", "ODOO_API_KEY")
+
+
+def count_csv_rows(name: str) -> int:
+    with (ROOT / "data" / name).open(newline="", encoding="utf-8") as handle:
+        return sum(1 for row in csv.DictReader(handle) if any(row.values()))
+
+
+def env_status() -> dict[str, object]:
+    present = {name: bool(os.getenv(name)) for name in REQUIRED_ODOO_ENV}
+    return {
+        "odoo_ready": all(present.values()),
+        "openai_ready": bool(os.getenv("OPENAI_API_KEY")),
+        "required": present,
+        "counts": {
+            "categories": count_csv_rows("odoo_equipment_categories.csv"),
+            "employees": count_csv_rows("odoo_employees.csv"),
+            "equipment": count_csv_rows("odoo_equipment.csv"),
+            "maintenance_requests": count_csv_rows("odoo_maintenance_requests.csv"),
+        },
+    }
+
+
+def odoo_config() -> dict[str, str]:
+    missing = [name for name in REQUIRED_ODOO_ENV if not os.getenv(name)]
+    if missing:
+        raise RuntimeError("Missing Odoo credentials: " + ", ".join(missing))
+    return {name: os.environ[name].rstrip("/") for name in REQUIRED_ODOO_ENV}
+
+
+def connect_odoo(config: dict[str, str]) -> tuple[xmlrpc.client.ServerProxy, int]:
+    common = xmlrpc.client.ServerProxy(f"{config['ODOO_URL']}/xmlrpc/2/common")
+    uid = common.authenticate(config["ODOO_DB"], config["ODOO_USERNAME"], config["ODOO_API_KEY"], {})
+    if not uid:
+        raise RuntimeError("Odoo authentication failed")
+    models = xmlrpc.client.ServerProxy(f"{config['ODOO_URL']}/xmlrpc/2/object")
+    return models, uid
+
+
+def execute(models: xmlrpc.client.ServerProxy, config: dict[str, str], uid: int, model: str, method: str, *args: object, **kwargs: object) -> object:
+    return models.execute_kw(config["ODOO_DB"], uid, config["ODOO_API_KEY"], model, method, list(args), kwargs)
+
+
+def get_field_names(models: xmlrpc.client.ServerProxy, config: dict[str, str], uid: int, model: str) -> set[str]:
+    fields = execute(models, config, uid, model, "fields_get", attributes=["string"])
+    return set(fields.keys())
+
+
+def x2many_name(value: object) -> str:
+    if isinstance(value, list) and len(value) >= 2:
+        return str(value[1])
+    return ""
+
+
+def read_data() -> dict[str, object]:
+    config = odoo_config()
+    models, uid = connect_odoo(config)
+
+    equipment_fields = get_field_names(models, config, uid, "maintenance.equipment")
+    request_fields = get_field_names(models, config, uid, "maintenance.request")
+    employee_fields = get_field_names(models, config, uid, "hr.employee")
+    location_fields = get_field_names(models, config, uid, "stock.location")
+
+    equipment = execute(
+        models,
+        config,
+        uid,
+        "maintenance.equipment",
+        "search_read",
+        [],
+        fields=[f for f in ["name", "category_id", "location_id", "technician_user_id", "owner_user_id", "employee_id", "effective_date", "note"] if f in equipment_fields],
+        limit=100,
+    )
+    requests = execute(
+        models,
+        config,
+        uid,
+        "maintenance.request",
+        "search_read",
+        [],
+        fields=[f for f in ["name", "equipment_id", "category_id", "stage_id", "priority", "maintenance_type", "user_id", "request_date", "schedule_date", "description"] if f in request_fields],
+        limit=100,
+        order="schedule_date desc",
+    )
+    employees = execute(
+        models,
+        config,
+        uid,
+        "hr.employee",
+        "search_read",
+        [],
+        fields=[f for f in ["name", "work_email", "job_title", "work_location", "department_id", "user_id"] if f in employee_fields],
+        limit=100,
+        order="name asc",
+    )
+    locations = execute(
+        models,
+        config,
+        uid,
+        "stock.location",
+        "search_read",
+        [["usage", "=", "internal"]],
+        fields=[f for f in ["name", "complete_name", "usage", "company_id"] if f in location_fields],
+        limit=100,
+        order="name asc",
+    )
+
+    by_location = Counter(x2many_name(item.get("location_id")) or "Unassigned" for item in equipment)
+    by_category = Counter(x2many_name(item.get("category_id")) or "Uncategorized" for item in equipment)
+    by_stage = Counter(x2many_name(item.get("stage_id")) or "Unknown" for item in requests)
+
+    return {
+        "equipment": equipment,
+        "requests": requests,
+        "employees": employees,
+        "locations": locations,
+        "summary": {
+            "equipment": len(equipment),
+            "requests": len(requests),
+            "employees": len(employees),
+            "locations": len(locations),
+            "by_location": dict(by_location),
+            "by_category": dict(by_category),
+            "by_stage": dict(by_stage),
+        },
+    }
+
+
+def create_maintenance_request(payload: dict[str, object]) -> dict[str, object]:
+    config = odoo_config()
+    models, uid = connect_odoo(config)
+    request_fields = get_field_names(models, config, uid, "maintenance.request")
+
+    equipment_name = str(payload.get("equipment_name", "")).strip()
+    title = str(payload.get("title", "")).strip()
+    category_name = str(payload.get("category_name", "")).strip()
+    description = str(payload.get("description", "")).strip()
+    date_requested = str(payload.get("schedule_date", "")).strip()
+    priority = str(payload.get("priority", "2")).strip()
+
+    equipment_ids = execute(models, config, uid, "maintenance.equipment", "search", [["name", "=", equipment_name]], limit=1)
+    if not equipment_ids:
+        raise RuntimeError("Equipment not found")
+
+    values: dict[str, object] = {"name": title, "equipment_id": equipment_ids[0]}
+    if "description" in request_fields:
+        values["description"] = description
+    if "schedule_date" in request_fields and date_requested:
+        values["schedule_date"] = date_requested
+    if "request_date" in request_fields:
+        values["request_date"] = date_requested or None
+    if "priority" in request_fields:
+        values["priority"] = priority
+    if "category_id" in request_fields and category_name:
+        category_ids = execute(models, config, uid, "maintenance.equipment.category", "search", [["name", "=", category_name]], limit=1)
+        if category_ids:
+            values["category_id"] = category_ids[0]
+
+    request_id = execute(models, config, uid, "maintenance.request", "create", values)
+    return {"id": request_id, "name": title, "equipment_name": equipment_name}
+
+
+def read_copilot_answer(question: str) -> str:
+    from odoo_copilot import call_openai, context_to_text, local_answer, read_odoo_context
+
+    context = read_odoo_context()
+    context_text = context_to_text(context)
+    return call_openai(question, context_text) or local_answer(question, context)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/status":
+            self.send_json(env_status())
+            return
+        if parsed.path == "/api/data":
+            try:
+                self.send_json(read_data())
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        if parsed.path == "/api/copilot":
+            try:
+                question = parse_qs(parsed.query).get("q", [""])[0].strip()
+                if not question:
+                    raise RuntimeError("Missing question")
+                self.send_json({"answer": read_copilot_answer(question)})
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self.serve_static(parsed.path)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/maintenance-requests":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode("utf-8")
+            payload = json.loads(body or "{}")
+            try:
+                result = create_maintenance_request(payload)
+                self.send_json(result, HTTPStatus.CREATED)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def serve_static(self, path: str) -> None:
+        relative = "index.html" if path in {"", "/"} else path.lstrip("/")
+        target = (PUBLIC_DIR / relative).resolve()
+        if not str(target).startswith(str(PUBLIC_DIR.resolve())) or not target.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        payload = target.read_bytes()
+        content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def send_json(self, payload: object, status: HTTPStatus = HTTPStatus.OK) -> None:
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main() -> int:
+    port = int(os.getenv("PORT", "8000"))
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"FuelFlow 360 web app running at http://127.0.0.1:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nServer stopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

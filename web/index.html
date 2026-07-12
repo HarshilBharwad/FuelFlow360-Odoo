@@ -18,6 +18,7 @@
         </div>
         <nav class="nav">
           <button class="nav-btn active" data-view="overview">Overview</button>
+          <button class="nav-btn" data-view="user">User Dashboard</button>
           <button class="nav-btn" data-view="assets">Assets</button>
           <button class="nav-btn" data-view="maintenance">Maintenance</button>
           <button class="nav-btn" data-view="employees">Employees</button>
@@ -93,6 +94,33 @@
               <li>Open a new maintenance request from the browser.</li>
               <li>Use the copilot for a natural-language summary.</li>
             </ul>
+          </article>
+
+          <article class="card view" data-view-panel="user">
+            <div class="card-head">
+              <h3>User Dashboard</h3>
+              <span>CRUD on live Odoo data</span>
+            </div>
+            <p class="section-note">Users can create, edit, and delete FuelFlow records without leaving the browser.</p>
+
+            <div class="manage-grid">
+              <section class="manage-card">
+                <div class="card-head"><h4>Equipment</h4><button data-crud-add="equipment">Add</button></div>
+                <div id="equipment-manage" class="manage-list"></div>
+              </section>
+              <section class="manage-card">
+                <div class="card-head"><h4>Requests</h4><button data-crud-add="request">Add</button></div>
+                <div id="request-manage" class="manage-list"></div>
+              </section>
+              <section class="manage-card">
+                <div class="card-head"><h4>Employees</h4><button data-crud-add="employee">Add</button></div>
+                <div id="employee-manage" class="manage-list"></div>
+              </section>
+              <section class="manage-card">
+                <div class="card-head"><h4>Locations</h4><button data-crud-add="location">Add</button></div>
+                <div id="location-manage" class="manage-list"></div>
+              </section>
+            </div>
           </article>
 
           <article class="card view" data-view-panel="assets">
@@ -194,6 +222,17 @@
         <div class="dialog-actions">
           <button value="cancel" type="submit" class="secondary">Cancel</button>
           <button id="submit-request" value="default" type="submit" class="primary">Create</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="crud-dialog">
+      <form method="dialog" class="dialog-card" id="crud-form">
+        <h3 id="crud-title">Edit record</h3>
+        <div id="crud-fields" class="crud-fields"></div>
+        <div class="dialog-actions">
+          <button value="cancel" type="submit" class="secondary">Cancel</button>
+          <button id="crud-save" value="default" type="submit" class="primary">Save</button>
         </div>
       </form>
     </dialog>

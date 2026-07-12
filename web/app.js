@@ -1,6 +1,7 @@
 const state = {
   data: null,
   status: null,
+  crud: { kind: null, id: null },
 };
 
 const els = {
@@ -20,10 +21,72 @@ const els = {
   requestsBoard: document.querySelector("#requests-board"),
   employeesList: document.querySelector("#employees-list"),
   locationsList: document.querySelector("#locations-list"),
+  equipmentManage: document.querySelector("#equipment-manage"),
+  requestManage: document.querySelector("#request-manage"),
+  employeeManage: document.querySelector("#employee-manage"),
+  locationManage: document.querySelector("#location-manage"),
   copilotAnswer: document.querySelector("#copilot-answer"),
   requestForm: document.querySelector("#request-form"),
   requestDialog: document.querySelector("#request-dialog"),
+  crudDialog: document.querySelector("#crud-dialog"),
+  crudForm: document.querySelector("#crud-form"),
+  crudTitle: document.querySelector("#crud-title"),
+  crudFields: document.querySelector("#crud-fields"),
   copilotQuestion: document.querySelector("#copilot-question"),
+};
+
+const CRUD_META = {
+  equipment: {
+    title: "Equipment",
+    endpoint: "equipment",
+    fields: [
+      { name: "name", label: "Name", type: "text", required: true },
+      { name: "category_id", label: "Category", type: "relation", source: "categories" },
+      { name: "location_id", label: "Location", type: "relation", source: "locations" },
+      { name: "technician_user_id", label: "Technician", type: "relation", source: "employees" },
+      { name: "employee_id", label: "Employee", type: "relation", source: "employees" },
+      { name: "note", label: "Note", type: "textarea" },
+    ],
+  },
+  request: {
+    title: "Maintenance Request",
+    endpoint: "request",
+    fields: [
+      { name: "name", label: "Title", type: "text", required: true },
+      { name: "equipment_id", label: "Equipment", type: "relation", source: "equipment" },
+      { name: "category_id", label: "Category", type: "relation", source: "categories" },
+      { name: "priority", label: "Priority", type: "select", options: [["1", "Low"], ["2", "Medium"], ["3", "High"]] },
+      { name: "maintenance_type", label: "Type", type: "select", options: [["corrective", "Corrective"], ["preventive", "Preventive"]] },
+      { name: "schedule_date", label: "Schedule Date", type: "date" },
+      { name: "description", label: "Description", type: "textarea" },
+    ],
+  },
+  employee: {
+    title: "Employee",
+    endpoint: "employee",
+    fields: [
+      { name: "name", label: "Name", type: "text", required: true },
+      { name: "work_email", label: "Work Email", type: "text" },
+      { name: "job_title", label: "Job Title", type: "text" },
+      { name: "work_location", label: "Work Location", type: "text" },
+    ],
+  },
+  location: {
+    title: "Location",
+    endpoint: "location",
+    fields: [
+      { name: "name", label: "Name", type: "text", required: true },
+      { name: "complete_name", label: "Complete Name", type: "text" },
+      { name: "usage", label: "Usage", type: "select", options: [["internal", "Internal"], ["customer", "Customer"], ["supplier", "Supplier"]] },
+    ],
+  },
+};
+
+const CRUD_COLLECTION = {
+  equipment: "equipment",
+  request: "requests",
+  employee: "employees",
+  location: "locations",
 };
 
 function label(name) {
@@ -39,11 +102,17 @@ function x2many(value) {
   return Array.isArray(value) ? value[1] : "";
 }
 
-async function loadJson(url, options) {
-  const response = await fetch(url, options);
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || `Request failed: ${url}`);
-  return payload;
+function relationOptions(kind) {
+  const rows = state.data?.[kind] || [];
+  return rows.map((row) => ({ value: String(row.id), label: row.name || row.complete_name || `#${row.id}` }));
+}
+
+function loadJson(url, options) {
+  return fetch(url, options).then(async (response) => {
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `Request failed: ${url}`);
+    return payload;
+  });
 }
 
 function renderStatus() {
@@ -128,6 +197,36 @@ function renderLocations() {
     .join("");
 }
 
+function recordText(kind, record) {
+  if (kind === "equipment") return [record.name, x2many(record.category_id), x2many(record.location_id)].filter(Boolean).join(" · ");
+  if (kind === "request") return [record.name, x2many(record.equipment_id), x2many(record.stage_id)].filter(Boolean).join(" · ");
+  if (kind === "employee") return [record.name, record.job_title, record.work_email].filter(Boolean).join(" · ");
+  return [record.name, record.complete_name, record.usage].filter(Boolean).join(" · ");
+}
+
+function renderManage() {
+  const blocks = [
+    ["equipment", els.equipmentManage],
+    ["request", els.requestManage],
+    ["employee", els.employeeManage],
+    ["location", els.locationManage],
+  ];
+  for (const [kind, target] of blocks) {
+    const items = state.data[CRUD_COLLECTION[kind]];
+    target.innerHTML = items
+      .map((record) => `
+        <div class="manage-row">
+          <strong>${recordText(kind, record)}</strong>
+          <div class="row-actions">
+            <button type="button" data-edit-kind="${kind}" data-edit-id="${record.id}">Edit</button>
+            <button type="button" data-delete-kind="${kind}" data-delete-id="${record.id}">Delete</button>
+          </div>
+        </div>
+      `)
+      .join("");
+  }
+}
+
 async function refreshData() {
   state.status = await loadJson("/api/status");
   state.data = await loadJson("/api/data");
@@ -136,15 +235,12 @@ async function refreshData() {
   renderRequests();
   renderEmployees();
   renderLocations();
+  renderManage();
 }
 
 function switchView(view) {
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === view);
-  });
-  document.querySelectorAll(".view").forEach((panel) => {
-    panel.classList.toggle("active", panel.dataset.viewPanel === view);
-  });
+  document.querySelectorAll(".nav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.view === view));
+  document.querySelectorAll(".view").forEach((panel) => panel.classList.toggle("active", panel.dataset.viewPanel === view));
   els.pageTitle.textContent = view.charAt(0).toUpperCase() + view.slice(1);
 }
 
@@ -168,10 +264,70 @@ async function submitRequest(event) {
   els.copilotAnswer.textContent = `Created request ${result.name} for ${result.equipment_name}`;
 }
 
-document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", () => switchView(btn.dataset.view));
-});
+function fieldValue(kind, record, field) {
+  const value = record[field];
+  if (field.endsWith("_id")) return Array.isArray(value) ? String(value[0]) : "";
+  return value ?? "";
+}
 
+function renderCrudFields(kind, record = {}) {
+  const meta = CRUD_META[kind];
+  els.crudTitle.textContent = `${record.id ? "Edit" : "Add"} ${meta.title}`;
+  els.crudFields.innerHTML = meta.fields.map((field) => {
+    const value = fieldValue(kind, record, field.name);
+    if (field.type === "textarea") {
+      return `<label>${field.label}<textarea name="${field.name}">${value}</textarea></label>`;
+    }
+    if (field.type === "select") {
+      return `
+        <label>${field.label}
+          <select name="${field.name}">
+            ${field.options.map(([optionValue, optionLabel]) => `<option value="${optionValue}" ${String(value) === optionValue ? "selected" : ""}>${optionLabel}</option>`).join("")}
+          </select>
+        </label>`;
+    }
+    if (field.type === "relation") {
+      const options = relationOptions(field.source);
+      return `
+        <label>${field.label}
+          <select name="${field.name}">
+            <option value="">--</option>
+            ${options.map((option) => `<option value="${option.value}" ${String(value) === option.value ? "selected" : ""}>${option.label}</option>`).join("")}
+          </select>
+        </label>`;
+    }
+    return `<label>${field.label}<input name="${field.name}" type="${field.type}" value="${value}" ${field.required ? "required" : ""} /></label>`;
+  }).join("");
+}
+
+function openCrud(kind, record) {
+  state.crud = { kind, id: record?.id ?? null };
+  renderCrudFields(kind, record);
+  els.crudDialog.showModal();
+}
+
+async function submitCrud(event) {
+  event.preventDefault();
+  const { kind, id } = state.crud;
+  const form = new FormData(els.crudForm);
+  const payload = Object.fromEntries(form.entries());
+  const endpoint = `/api/${CRUD_META[kind].endpoint}${id ? `/${id}` : ""}`;
+  await loadJson(endpoint, {
+    method: id ? "PATCH" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  els.crudDialog.close();
+  await refreshData();
+}
+
+async function deleteCrud(kind, id) {
+  if (!confirm(`Delete this ${CRUD_META[kind].title.toLowerCase()}?`)) return;
+  await loadJson(`/api/${CRUD_META[kind].endpoint}/${id}`, { method: "DELETE" });
+  await refreshData();
+}
+
+document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
 document.querySelector("#refresh-btn").addEventListener("click", refreshData);
 document.querySelector("#new-request-btn").addEventListener("click", () => els.requestDialog.showModal());
 document.querySelector("#copilot-btn").addEventListener("click", runCopilot);
@@ -179,7 +335,22 @@ document.querySelectorAll('[data-action="copilot"]').forEach((btn) => btn.addEve
 document.querySelectorAll('[data-action="open-maintenance"]').forEach((btn) => btn.addEventListener("click", () => window.open("https://fuelflow.odoo.com/odoo/maintenance", "_blank", "noreferrer")));
 document.querySelectorAll('[data-action="open-employees"]').forEach((btn) => btn.addEventListener("click", () => window.open("https://fuelflow.odoo.com/odoo/employees", "_blank", "noreferrer")));
 document.querySelectorAll('[data-action="open-settings"]').forEach((btn) => btn.addEventListener("click", () => window.open("https://fuelflow.odoo.com/odoo/settings", "_blank", "noreferrer")));
+document.querySelectorAll("[data-crud-add]").forEach((btn) => btn.addEventListener("click", () => openCrud(btn.dataset.crudAdd)));
+document.addEventListener("click", (event) => {
+  const edit = event.target.closest("[data-edit-kind]");
+  const del = event.target.closest("[data-delete-kind]");
+  if (edit) {
+    const kind = edit.dataset.editKind;
+    const id = Number(edit.dataset.editId);
+    const collection = CRUD_COLLECTION[kind];
+    openCrud(kind, state.data[collection].find((item) => item.id === id));
+  }
+  if (del) {
+    deleteCrud(del.dataset.deleteKind, Number(del.dataset.deleteId));
+  }
+});
 els.requestForm.addEventListener("submit", submitRequest);
+els.crudForm.addEventListener("submit", submitCrud);
 
 refreshData().catch((error) => {
   document.body.innerHTML = `<main class="shell"><section class="card"><h1>FuelFlow 360</h1><p>${error.message}</p></section></main>`;

@@ -18,6 +18,29 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_DIR = ROOT / "web"
 REQUIRED_ODOO_ENV = ("ODOO_URL", "ODOO_DB", "ODOO_USERNAME", "ODOO_API_KEY")
 
+MODEL_CONFIG = {
+    "equipment": {
+        "model": "maintenance.equipment",
+        "fields": ["name", "category_id", "location_id", "technician_user_id", "employee_id", "owner_user_id", "effective_date", "note"],
+        "label": "Equipment",
+    },
+    "request": {
+        "model": "maintenance.request",
+        "fields": ["name", "equipment_id", "category_id", "stage_id", "priority", "maintenance_type", "user_id", "request_date", "schedule_date", "description"],
+        "label": "Maintenance Request",
+    },
+    "employee": {
+        "model": "hr.employee",
+        "fields": ["name", "work_email", "job_title", "work_location", "department_id", "user_id"],
+        "label": "Employee",
+    },
+    "location": {
+        "model": "stock.location",
+        "fields": ["name", "complete_name", "usage", "company_id"],
+        "label": "Location",
+    },
+}
+
 
 def count_csv_rows(name: str) -> int:
     with (ROOT / "data" / name).open(newline="", encoding="utf-8") as handle:
@@ -70,33 +93,84 @@ def x2many_name(value: object) -> str:
     return ""
 
 
+def int_or_none(value: object) -> int | None:
+    try:
+        if value in ("", None):
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def build_record_values(kind: str, payload: dict[str, object], field_names: set[str]) -> dict[str, object]:
+    data: dict[str, object] = {}
+    if kind == "equipment":
+        for key in ["name", "effective_date", "note"]:
+            value = str(payload.get(key, "")).strip()
+            if key in field_names and value:
+                data[key] = value
+        for key in ["category_id", "location_id", "technician_user_id", "employee_id", "owner_user_id"]:
+            value = int_or_none(payload.get(key))
+            if key in field_names and value is not None:
+                data[key] = value
+    elif kind == "request":
+        for key in ["name", "maintenance_type", "description", "request_date", "schedule_date"]:
+            value = str(payload.get(key, "")).strip()
+            if key in field_names and value:
+                data[key] = value
+        if "priority" in field_names:
+            priority = str(payload.get("priority", "2")).strip() or "2"
+            data["priority"] = priority
+        for key in ["equipment_id", "category_id", "stage_id", "user_id"]:
+            value = int_or_none(payload.get(key))
+            if key in field_names and value is not None:
+                data[key] = value
+    elif kind == "employee":
+        for key in ["name", "work_email", "job_title", "work_location"]:
+            value = str(payload.get(key, "")).strip()
+            if key in field_names and value:
+                data[key] = value
+        for key in ["department_id", "user_id"]:
+            value = int_or_none(payload.get(key))
+            if key in field_names and value is not None:
+                data[key] = value
+    elif kind == "location":
+        for key in ["name", "complete_name", "usage"]:
+            value = str(payload.get(key, "")).strip()
+            if key in field_names and value:
+                data[key] = value
+        company_id = int_or_none(payload.get("company_id"))
+        if "company_id" in field_names and company_id is not None:
+            data["company_id"] = company_id
+    return data
+
+
 def read_data() -> dict[str, object]:
     config = odoo_config()
     models, uid = connect_odoo(config)
-
-    equipment_fields = get_field_names(models, config, uid, "maintenance.equipment")
-    request_fields = get_field_names(models, config, uid, "maintenance.request")
-    employee_fields = get_field_names(models, config, uid, "hr.employee")
-    location_fields = get_field_names(models, config, uid, "stock.location")
+    equipment_fields = get_field_names(models, config, uid, MODEL_CONFIG["equipment"]["model"])
+    request_fields = get_field_names(models, config, uid, MODEL_CONFIG["request"]["model"])
+    employee_fields = get_field_names(models, config, uid, MODEL_CONFIG["employee"]["model"])
+    location_fields = get_field_names(models, config, uid, MODEL_CONFIG["location"]["model"])
 
     equipment = execute(
         models,
         config,
         uid,
-        "maintenance.equipment",
+        MODEL_CONFIG["equipment"]["model"],
         "search_read",
         [],
-        fields=[f for f in ["name", "category_id", "location_id", "technician_user_id", "owner_user_id", "employee_id", "effective_date", "note"] if f in equipment_fields],
+        fields=[f for f in MODEL_CONFIG["equipment"]["fields"] if f in equipment_fields],
         limit=100,
     )
     requests = execute(
         models,
         config,
         uid,
-        "maintenance.request",
+        MODEL_CONFIG["request"]["model"],
         "search_read",
         [],
-        fields=[f for f in ["name", "equipment_id", "category_id", "stage_id", "priority", "maintenance_type", "user_id", "request_date", "schedule_date", "description"] if f in request_fields],
+        fields=[f for f in MODEL_CONFIG["request"]["fields"] if f in request_fields],
         limit=100,
         order="schedule_date desc",
     )
@@ -104,10 +178,10 @@ def read_data() -> dict[str, object]:
         models,
         config,
         uid,
-        "hr.employee",
+        MODEL_CONFIG["employee"]["model"],
         "search_read",
         [],
-        fields=[f for f in ["name", "work_email", "job_title", "work_location", "department_id", "user_id"] if f in employee_fields],
+        fields=[f for f in MODEL_CONFIG["employee"]["fields"] if f in employee_fields],
         limit=100,
         order="name asc",
     )
@@ -115,10 +189,10 @@ def read_data() -> dict[str, object]:
         models,
         config,
         uid,
-        "stock.location",
+        MODEL_CONFIG["location"]["model"],
         "search_read",
         [["usage", "=", "internal"]],
-        fields=[f for f in ["name", "complete_name", "usage", "company_id"] if f in location_fields],
+        fields=[f for f in MODEL_CONFIG["location"]["fields"] if f in location_fields],
         limit=100,
         order="name asc",
     )
@@ -142,6 +216,55 @@ def read_data() -> dict[str, object]:
             "by_stage": dict(by_stage),
         },
     }
+
+
+def crud_list(kind: str) -> list[dict[str, object]]:
+    config = odoo_config()
+    models, uid = connect_odoo(config)
+    model = MODEL_CONFIG[kind]["model"]
+    fields = get_field_names(models, config, uid, model)
+    return execute(
+        models,
+        config,
+        uid,
+        model,
+        "search_read",
+        [],
+        fields=[f for f in MODEL_CONFIG[kind]["fields"] if f in fields],
+        limit=200,
+        order="name asc",
+    )
+
+
+def crud_create(kind: str, payload: dict[str, object]) -> dict[str, object]:
+    config = odoo_config()
+    models, uid = connect_odoo(config)
+    model = MODEL_CONFIG[kind]["model"]
+    field_names = get_field_names(models, config, uid, model)
+    values = build_record_values(kind, payload, field_names)
+    if "name" not in values:
+        raise RuntimeError("Missing name")
+    record_id = execute(models, config, uid, model, "create", values)
+    return {"id": record_id, "kind": kind}
+
+
+def crud_update(kind: str, record_id: int, payload: dict[str, object]) -> dict[str, object]:
+    config = odoo_config()
+    models, uid = connect_odoo(config)
+    model = MODEL_CONFIG[kind]["model"]
+    field_names = get_field_names(models, config, uid, model)
+    values = build_record_values(kind, payload, field_names)
+    if values:
+        execute(models, config, uid, model, "write", [record_id], values)
+    return {"id": record_id, "kind": kind}
+
+
+def crud_delete(kind: str, record_id: int) -> dict[str, object]:
+    config = odoo_config()
+    models, uid = connect_odoo(config)
+    model = MODEL_CONFIG[kind]["model"]
+    execute(models, config, uid, model, "unlink", [record_id])
+    return {"id": record_id, "kind": kind}
 
 
 def create_maintenance_request(payload: dict[str, object]) -> dict[str, object]:
@@ -224,7 +347,39 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
+        if parsed.path.startswith("/api/"):
+            self.handle_crud("POST", parsed.path)
+            return
         self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_PATCH(self) -> None:
+        self.handle_crud("PATCH", urlparse(self.path).path)
+
+    def do_DELETE(self) -> None:
+        self.handle_crud("DELETE", urlparse(self.path).path)
+
+    def handle_crud(self, method: str, path: str) -> None:
+        parts = [part for part in path.split("/") if part]
+        if len(parts) != 3 or parts[0] != "api" or parts[1] not in MODEL_CONFIG:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        kind = parts[1]
+        record_id = int(parts[2])
+        try:
+            if method == "DELETE":
+                result = crud_delete(kind, record_id)
+                self.send_json(result)
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode("utf-8")
+            payload = json.loads(body or "{}")
+            if method == "POST":
+                result = crud_create(kind, payload)
+            else:
+                result = crud_update(kind, record_id, payload)
+            self.send_json(result, HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK)
+        except Exception as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
     def serve_static(self, path: str) -> None:
         relative = "index.html" if path in {"", "/"} else path.lstrip("/")

@@ -146,6 +146,32 @@ h2,h3,h4,p { margin:0; }
 .view { display:none; }
 .view.active { display:block; }
 .bullets { margin: 0; padding-left: 18px; color: var(--muted); line-height:1.8; }
+.section-note { color: var(--muted); margin-bottom: 14px; }
+.manage-grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.manage-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  padding: 14px;
+}
+.manage-list { display:grid; gap: 10px; }
+.manage-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  padding: 12px;
+  display:grid;
+  gap: 8px;
+}
+.manage-row strong { display:block; }
+.row-actions { display:flex; gap: 8px; flex-wrap: wrap; }
+.row-actions button, .card-head button {
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.crud-fields { display:grid; gap: 10px; }
+.crud-fields label { display:grid; gap: 6px; color: var(--muted); }
+.crud-fields .two-col { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
 
 .table-wrap { overflow:auto; }
 table { width:100%; border-collapse: collapse; min-width: 700px; }
@@ -225,5 +251,6 @@ dialog::backdrop { background: rgba(15,20,17,0.34); }
   .sidebar { border-right: none; border-bottom: 1px solid var(--line); }
   .hero, .status-grid { grid-template-columns: 1fr; }
   .board { grid-template-columns: 1fr; }
+  .manage-grid { grid-template-columns: 1fr; }
   .request-form, .admin-actions, .quick-links, .metric-grid { grid-template-columns: 1fr; }
 }
